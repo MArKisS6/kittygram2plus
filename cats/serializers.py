@@ -1,9 +1,8 @@
-from rest_framework import serializers
-from rest_framework.validators import UniqueTogetherValidator
-
 import datetime as dt
 
-from .models import CHOICES, Achievement, AchievementCat, Cat, User
+from rest_framework import serializers
+
+from .models import Achievement, AchievementCat, Cat, User
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -25,13 +24,21 @@ class AchievementSerializer(serializers.ModelSerializer):
 
 class CatSerializer(serializers.ModelSerializer):
     achievements = AchievementSerializer(many=True, required=False)
-    color = serializers.ChoiceField(choices=CHOICES)
+    image = serializers.ImageField(required=False, allow_null=True)
     age = serializers.SerializerMethodField()
-    
+
     class Meta:
         model = Cat
-        fields = ('id', 'name', 'color', 'birth_year', 'achievements', 'owner',
-                  'age')
+        fields = (
+            'id',
+            'name',
+            'color',
+            'birth_year',
+            'achievements',
+            'owner',
+            'age',
+            'image',
+        )
         read_only_fields = ('owner',)
 
     def get_age(self, obj):
@@ -39,14 +46,32 @@ class CatSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         if 'achievements' not in self.initial_data:
-            cat = Cat.objects.create(**validated_data)
-            return cat
-        else:
-            achievements = validated_data.pop('achievements')
-            cat = Cat.objects.create(**validated_data)
-            for achievement in achievements:
-                current_achievement, status = Achievement.objects.get_or_create(
-                    **achievement)
+            return Cat.objects.create(**validated_data)
+
+        achievements = validated_data.pop('achievements')
+        cat = Cat.objects.create(**validated_data)
+        for achievement in achievements:
+            current_achievement, _ = Achievement.objects.get_or_create(**achievement)
+            AchievementCat.objects.create(achievement=current_achievement, cat=cat)
+        return cat
+
+    def update(self, instance, validated_data):
+        instance.name = validated_data.get('name', instance.name)
+        instance.color = validated_data.get('color', instance.color)
+        instance.birth_year = validated_data.get('birth_year', instance.birth_year)
+
+        image = validated_data.get('image')
+        if image is not None:
+            instance.image = image
+
+        instance.save()
+
+        if 'achievements' in validated_data:
+            instance.achievements.clear()
+            for achievement in validated_data['achievements']:
+                current_achievement, _ = Achievement.objects.get_or_create(**achievement)
                 AchievementCat.objects.create(
-                    achievement=current_achievement, cat=cat)
-            return cat
+                    achievement=current_achievement, cat=instance
+                )
+
+        return instance
